@@ -6,8 +6,9 @@
 #define GRID_H (LED_MATRIX_0_HEIGHT / 2)
 
 #define COLOR_SNAKE  0x006400
-#define COLOR_HEAD   0x00FF00
-#define COLOR_APPLE  0xFF0000
+#define COLOR_HEAD   0x00FF00	
+#define COLOR_APPLE  0xFF0000	
+#define COLOR_OVER   0xFF0000	
 #define COLOR_FONDO  0x000000
 
 #define DELAY        3000
@@ -42,6 +43,10 @@ volatile unsigned int * d_pad_left  = (unsigned int*) D_PAD_0_LEFT;
 volatile unsigned int * d_pad_right = (unsigned int*) D_PAD_0_RIGHT;
 // ----- Fin Inicializando los registros del D-Pad
 
+// ----- Registro de los Switches (switch 0 = bit 0, reinicio)
+volatile unsigned int * switches = (unsigned int*) SWITCHES_0_BASE;
+// ----- Fin Registro de los Switches
+
 // ----- Memoria dinámica propia (malloc/free sin sistema operativo)
 static unsigned char heap_pool[HEAP_SIZE];
 static unsigned int heap_top = 0;
@@ -59,6 +64,10 @@ void *malloc(size_t n){
 void free(void *p){
 	(void)p;
 }
+
+void heap_reset(){	// --- Libera todo el heap de golpe al reiniciar la partida
+	heap_top = 0;
+}
 // ----- Fin Memoria dinámica propia (malloc/free sin sistema operativo)
 
 void color_pixel(pixel p, int color){
@@ -72,19 +81,6 @@ void color_macropixel(macropixel *p, int color){
 	for(int i = 0; i < 4; i++){
 		color_pixel(p->pixels[i], color);
 	}
-}
-
-macropixel* to_macropixel(pixel p){
-	macropixel *P = malloc(sizeof(macropixel));
-	P->pixels[0].x = 2 *p.x;
-	P->pixels[0].y = 2 *p.y;
-	P->pixels[1].x = 2 *p.x + 1;
-	P->pixels[1].y = 2 *p.y;
-	P->pixels[2].x = 2 *p.x;
-	P->pixels[2].y = 2 *p.y + 1;
-	P->pixels[3].x = 2 *p.x + 1;
-	P->pixels[3].y = 2 *p.y + 1;
-	return P;
 }
 
 // ----- Dibujo de bloques de 2x2 y de la víbora
@@ -104,7 +100,15 @@ void draw_snake(snake *s, int color){
 		n = n->next;
 	}
 }
-// ----- Fin Dibujo de bloques de 2x2 y de la víbora
+
+void fill_screen(int color){	// --- Pinta toda la matriz de un color
+	for(int y = 0; y < LED_MATRIX_0_HEIGHT; y++){
+		for(int x = 0; x < LED_MATRIX_0_WIDTH; x++){
+			pixel p = {x, y};
+			color_pixel(p, color);
+		}
+	}
+}
 
 // ----- Lectura del D-Pad y cambio de dirección
 int read_dpad(int *dx, int *dy){
@@ -167,8 +171,8 @@ pixel *new_apple(snake *s){
 	int x;
 	int y;
 	while(1){
-		x = rand() % GRID_W;	// --- Manzana dentro del tablero de bloques
-		y = rand() % GRID_H;	// --- Manzana dentro del tablero de bloques
+		x = rand() % GRID_W;
+		y = rand() % GRID_H;	
 		segment *n = s->head;
 		int f = 1;
 		while(n != NULL){
@@ -198,23 +202,22 @@ pixel *move_apple(snake *s, pixel *a){
 	return new_apple(s);
 }
 
-// ----- Main: inicialización, loop del juego y game over
-int main(){
+// ----- Una partida completa: inicialización y loop del juego hasta chocar
+void play(unsigned int *semilla){
 	snake s;
 	s.head = malloc(sizeof(segment));
 	s.head->location.x = GRID_W / 2;
 	s.head->location.y = GRID_H / 2;
 	s.head->next = NULL;
 
-	int dx = 1, dy = 0;
+	int dx = 0, dy = 0;
 
-	unsigned int semilla = 0;
 	draw_snake(&s, COLOR_SNAKE);
 	color_block(s.head->location, COLOR_HEAD);
 	while(!read_dpad(&dx, &dy)){
-		semilla++;
+		(*semilla)++;
 	}
-	srand(semilla);
+	srand(*semilla);
 
 	pixel *apple = new_apple(&s);
 	color_block(*apple, COLOR_APPLE);
@@ -234,20 +237,32 @@ int main(){
 		}
 
 		if(check_colision(&s)){
-			break;
+			return;
 		}
 
 		draw_snake(&s, COLOR_SNAKE);
 		color_block(s.head->location, COLOR_HEAD);
 	}
+}
+// ----- Fin Una partida completa
 
-	for(int y = 0; y < LED_MATRIX_0_HEIGHT; y++){
-		for(int x = 0; x < LED_MATRIX_0_WIDTH; x++){
-			pixel p = {x, y};
-			color_pixel(p, COLOR_APPLE);
+// ----- Main: partidas, game over y reinicio con el switch 0
+int main(){
+	unsigned int semilla = 0;
+
+	while(1){
+		heap_reset();
+		fill_screen(COLOR_FONDO);
+		play(&semilla);
+
+		fill_screen(COLOR_OVER);	// --- Game over
+
+		unsigned int sw0 = *switches & 1;	// --- Se reinicia cuando el switch 0 cambia de estado
+		while((*switches & 1) == sw0){
+			semilla++;
 		}
 	}
 
 	return 0;
 }
-// ----- Fin Main: inicialización, loop del juego y game over
+// ----- Fin Main: partidas, game over y reinicio con el switch 0
